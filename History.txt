@@ -1,0 +1,26 @@
+Version 01.01	39 minutes dev	1 minute CPU	5 minutes test		45 minutes
+
+This is very specifically a Christmas gift. I was skeptical to do a game.
+It wasn't clear what to do, or that it would get done quickly enough.
+But this was case that was easy. My wife enjoys solitaire variants. A
+simple solution for a gift: find a popular solitaire game that is feasible
+to play on a tablet. I got several selections: FreeCell was the first pick.
+I decide to implement using Gemini. I have used this AI to develop other
+solitaire variants.
+Starting was simple. I provided a couple of solitaire games, as a guideline
+for the UI. I ask Gemini if there were questions to answer - there were. On a
+side note: I was unfamiliar with the game previously. I played at another site
+to get the background mysekf. We went through the detailed chat, and the 
+initial version was generated.
+Played the initial version of the game. Lost the first, won the second. I saw 
+no  defects in the game. Only one thing I do want to change: allow an auto-
+complete once it is known the game is obviously solvable. In my win, I had 
+to click on 40-or-so cards to get them all. Confirmation and a click is much 
+faster.
+
+
+
+TODO: offer an auto-complete when all tableau columns are in a standard 
+	consecutive order
+TODO: Hint button
+

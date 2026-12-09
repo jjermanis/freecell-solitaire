@@ -10,7 +10,7 @@ solitaire variants.
 Starting was simple. I provided a couple of solitaire games, as a guideline
 for the UI. I ask Gemini if there were questions to answer - there were. On a
 side note: I was unfamiliar with the game previously. I played at another site
-to get the background mysekf. We went through the detailed chat, and the 
+to get the background myself. We went through the detailed chat, and the 
 initial version was generated.
 Played the initial version of the game. Lost the first, won the second. I saw 
 no  defects in the game. Only one thing I do want to change: allow an auto-
@@ -19,8 +19,21 @@ to click on 40-or-so cards to get them all. Confirmation and a click is much
 faster.
 
 
+Version 01.02	16 minutes dev	0 minutes CPU	4 minutes test		1 hour 5
 
-TODO: offer an auto-complete when all tableau columns are in a standard 
-	consecutive order
+The initial version was good, and nothing that I saw that was a defect.
+There were changes I wanted to make. First: an auto-complete when the
+game is clearly 100% winnable. The first time I won, there were 40
+ordered cards in the tableau. For sure, the game is viable. But to do
+so, I had to click those 40 cards in an order. I added what I have in
+Klondike: and Auto-Complete button once the all the tableaus are stacked
+in order. I worked with Gemini to do this. It provided an entire new
+version of the app. I had to remind it to give me the differences to
+code to make.
+I was fortunate: I won the first game after this change. It prompted
+auto-complete when I expected it and it all worked.
+
+
+
 TODO: Hint button
 

@@ -168,7 +168,7 @@
   }
 
   /* ── MODALS & OVERLAYS ── */
-  #win-screen, #confirm-overlay {
+  #dialog-overlay, #win-screen, #confirm-overlay {
     display: none;
     position: absolute;
     top: 0; left: 0;
@@ -180,8 +180,33 @@
     border-radius: 8px;
   }
 
-  #win-screen.show, #confirm-overlay.show {
+  #dialog-overlay.show, #win-screen.show, #confirm-overlay.show {
     display: flex;
+  }
+
+  #dialog-box {
+    background: #f5f0e8;
+    border-radius: 10px;
+    padding: 28px 32px;
+    text-align: center;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+    border: 2px solid #c8b860;
+    max-width: 85%;
+  }
+
+  #dialog-box h2 {
+    font-size: var(--font-ui-h2);
+    color: #2d2d2d;
+    margin-bottom: 10px;
+    font-family: Georgia, serif;
+  }
+
+  #dialog-box p {
+    font-size: var(--font-ui-md);
+    color: #555;
+    margin-bottom: 22px;
+    font-family: Georgia, serif;
+    line-height: 1.4;
   }
 
   .modal-box {
@@ -362,6 +387,18 @@
   <div id="game-wrapper">
     <div id="game-canvas"></div>
 
+    <!-- AUTO-COMPLETE DIALOG -->
+    <div id="dialog-overlay">
+      <div id="dialog-box">
+        <h2>Auto-Complete?</h2>
+        <p>All cards are face up and in order.<br>Finish the game automatically?</p>
+        <div class="dialog-buttons">
+          <button class="btn btn-yes" id="btn-yes">Yes</button>
+          <button class="btn btn-no" id="btn-no">No</button>
+        </div>
+      </div>
+    </div>
+
     <!-- WIN SCREEN -->
     <div id="win-screen">
       <div class="modal-box">
@@ -419,6 +456,10 @@ let gameEnded = false;
 let animating = false;
 let drag = null;
 let messageTimer = null;
+let autoCompletePrompted = false;
+let autoCompleting = false;
+let autoCompleteTimer = null;
+const dialogOverlay = document.getElementById('dialog-overlay');
 
 // ═══════════════════════════════════════════════════════
 //  DOM REFERENCES
@@ -528,6 +569,14 @@ function newGame() {
     tableau[i % 8].push(deck[i]);
   }
 
+  autoCompleting = false;
+  if (autoCompleteTimer) {
+    clearTimeout(autoCompleteTimer);
+    autoCompleteTimer = null;
+  }
+  autoCompletePrompted = false;
+  dialogOverlay.classList.remove('show');
+
   updateUndoButton();
   render();
 }
@@ -607,6 +656,23 @@ function findBestTableauCol(cards, excludeCol = -1) {
     }
   }
   return -1;
+}
+
+function allTableausOrderedOrEmpty() {
+  const hasRemaining =
+    freeCells.some(c => c !== null) ||
+    tableau.some(col => col.length > 0);
+  if (!hasRemaining) return false;
+
+  return tableau.every(col => col.length === 0 || isValidTableauStack(col));
+}
+
+function checkAutoComplete() {
+  if (autoCompletePrompted || gameEnded || autoCompleting) return;
+  if (allTableausOrderedOrEmpty()) {
+    autoCompletePrompted = true;
+    dialogOverlay.classList.add('show');
+  }
 }
 
 // ═══════════════════════════════════════════════════════
@@ -774,7 +840,7 @@ function handleSingleClick(card, location, idx, row) {
 
     updateUndoButton();
     render();
-    checkWin();
+    if (!checkWin()) checkAutoComplete();
   });
 }
 
@@ -911,7 +977,7 @@ function endDrag(e) {
   render();
   if (dropped) {
     clearBottomMessage();
-    checkWin();
+    if (!checkWin()) checkAutoComplete();
   }
 }
 
@@ -983,6 +1049,77 @@ function executeMove(cards, srcLocation, srcIdx, srcRow, destLocation, destIdx) 
     foundations[destIdx].push(cards[0]);
   } else if (destLocation === 'tableau') {
     for (const c of cards) tableau[destIdx].push(c);
+  }
+}
+
+function doAutoComplete() {
+  dialogOverlay.classList.remove('show');
+  if (gameEnded || autoCompleting) return;
+  autoCompleting = true;
+  updateUndoButton();
+  runAutoCompleteStep();
+}
+
+function runAutoCompleteStep() {
+  if (!autoCompleting || gameEnded) return;
+
+  let moved = false;
+
+  // 1. Free cell -> foundation
+  for (let i = 0; i < 4; i++) {
+    const card = freeCells[i];
+    if (!card) continue;
+    const fi = findFoundationForCard(card);
+    if (fi >= 0) {
+      freeCells[i] = null;
+      foundations[fi].push(card);
+      moved = true;
+      break;
+    }
+  }
+
+  // 2. Exposed tableau bottom card -> foundation
+  if (!moved) {
+    for (let col = 0; col < 8; col++) {
+      if (tableau[col].length === 0) continue;
+      const card = tableau[col][tableau[col].length - 1];
+      const fi = findFoundationForCard(card);
+      if (fi >= 0) {
+        tableau[col].pop();
+        foundations[fi].push(card);
+        moved = true;
+        break;
+      }
+    }
+  }
+
+  // 3. Free cell -> matching tableau column if needed to unblock a foundation card
+  if (!moved) {
+    for (let i = 0; i < 4; i++) {
+      const card = freeCells[i];
+      if (!card) continue;
+      const ti = findBestTableauCol([card]);
+      if (ti >= 0) {
+        freeCells[i] = null;
+        tableau[ti].push(card);
+        moved = true;
+        break;
+      }
+    }
+  }
+
+  render();
+
+  if (checkWin()) {
+    autoCompleting = false;
+    return;
+  }
+
+  if (moved) {
+    autoCompleteTimer = setTimeout(runAutoCompleteStep, 70);
+  } else {
+    autoCompleting = false;
+    updateUndoButton();
   }
 }
 
@@ -1163,6 +1300,10 @@ document.addEventListener('touchend', e => {
 // ═══════════════════════════════════════════════════════
 //  FOOTER BUTTONS
 // ═══════════════════════════════════════════════════════
+document.getElementById('btn-yes').addEventListener('click', doAutoComplete);
+document.getElementById('btn-no').addEventListener('click', () => {
+  dialogOverlay.classList.remove('show');
+});
 document.getElementById('btn-undo').addEventListener('click', undo);
 document.getElementById('btn-win-new').addEventListener('click', newGame);
 

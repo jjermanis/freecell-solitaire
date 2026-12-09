@@ -34,6 +34,19 @@ I was fortunate: I won the first game after this change. It prompted
 auto-complete when I expected it and it all worked.
 
 
+Version 01.03 	66 minutes dev	1 minute CPU	3 minutes test		2 hours 15
 
-TODO: Hint button
+Another item is to add a Hint button. I asked Gemini to implement. This
+ended being a very large change. Also, Gemini did not do an effective 
+job indicating where I should make changes. I asked for clarification,
+made those changes, and then asked for a code review. It found four
+changes I had missed. But I did have a functional version at the end.
+Functional... but the hints really aren't great. Not good, but maybe
+fine for an initial player for an initial version.
 
+
+
+TODO: test on deployed test screen
+TODO: test on iPad
+TODO: look for better Hints. Some don't see good, some just see sending 
+	pieces back and forth.

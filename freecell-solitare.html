@@ -101,6 +101,17 @@
     100% { transform: translateX(0); }
   }
 
+  .card.hint-source {
+    box-shadow: 0 0 12px #ffe600, 0 0 4px #ffe600, 2px 4px 10px rgba(0,0,0,0.6);
+    z-index: 600 !important;
+  }
+
+  .placeholder.hint-target,
+  .card.hint-target {
+    box-shadow: 0 0 12px #66e0ff, 0 0 4px #66e0ff;
+    border-color: #66e0ff;
+  }
+
   /* Card Inner Layout */
   .card-inner {
     width: 100%;
@@ -343,6 +354,35 @@
     color: #fff;
   }
 
+  #btn-hint {
+    position: absolute;
+    bottom: 10px;
+    right: 11px;
+    background: rgba(0,0,0,0.35);
+    color: rgba(255,255,255,0.8);
+    border: 1px solid rgba(255,255,255,0.25);
+    border-radius: 5px;
+    padding: 6px 20px;
+    font-size: var(--font-ui-sm);
+    font-family: Georgia, serif;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s;
+    z-index: 100;
+  }
+
+  #btn-hint:hover {
+    background: rgba(0,0,0,0.55);
+    color: #fff;
+  }
+
+  #btn-hint:disabled {
+    opacity: 0.35;
+    cursor: default;
+    background: rgba(0,0,0,0.2);
+    color: rgba(255,255,255,0.3);
+    border-color: rgba(255,255,255,0.1);
+  }
+
   /* ── WIN ANIMATION ── */
   .bounce-card {
     position: absolute;
@@ -423,6 +463,7 @@
     <div id="bottom-message"></div>
     <button id="btn-undo">Undo</button>
     <button id="btn-new">New Game</button>
+    <button id="btn-hint">Hint</button>
   </div>
 
 <script>
@@ -459,6 +500,7 @@ let messageTimer = null;
 let autoCompletePrompted = false;
 let autoCompleting = false;
 let autoCompleteTimer = null;
+let activeHint = null;
 const dialogOverlay = document.getElementById('dialog-overlay');
 
 // ═══════════════════════════════════════════════════════
@@ -499,16 +541,16 @@ function isRed(suit) { return RED_SUITS.includes(suit); }
 function cardColor(suit) { return isRed(suit) ? 'red' : 'black'; }
 
 // ═══════════════════════════════════════════════════════
-//  TRANSIENT STATUS MESSAGE (2 SECONDS)
+//  TRANSIENT STATUS MESSAGE 
 // ═══════════════════════════════════════════════════════
-function showBottomMessage(text) {
+function showBottomMessage(text, durationMs = 2000) {
   bottomMessageEl.textContent = text;
   bottomMessageEl.classList.add('show');
   if (messageTimer) clearTimeout(messageTimer);
   messageTimer = setTimeout(() => {
     bottomMessageEl.classList.remove('show');
     messageTimer = null;
-  }, 2000);
+  }, durationMs);
 }
 
 function clearBottomMessage() {
@@ -526,23 +568,32 @@ function saveState() {
   undoStack.push({
     freeCells: freeCells.map(c => c ? { ...c } : null),
     foundations: foundations.map(f => f.map(c => ({ ...c }))),
-    tableau: tableau.map(col => col.map(c => ({ ...c })))
+    tableau: tableau.map(col => col.map(c => ({ ...c }))),
+    autoCompletePrompted
   });
   updateUndoButton();
 }
 
+function updateActionButtons() {
+  const busy = gameEnded || animating || Boolean(drag) || autoCompleting;
+  document.getElementById('btn-undo').disabled = (undoStack.length === 0 || busy);
+  document.getElementById('btn-hint').disabled = busy;
+}
+
 function updateUndoButton() {
-  document.getElementById('btn-undo').disabled = (undoStack.length === 0 || gameEnded || animating);
+  updateActionButtons();
 }
 
 function undo() {
-  if (undoStack.length === 0 || gameEnded || animating) return;
+  if (undoStack.length === 0 || gameEnded || animating || autoCompleting) return;
   const prev = undoStack.pop();
   freeCells = prev.freeCells;
   foundations = prev.foundations;
   tableau = prev.tableau;
+  autoCompletePrompted = prev.autoCompletePrompted;
+  activeHint = null;
   clearBottomMessage();
-  updateUndoButton();
+  updateActionButtons();
   render();
 }
 
@@ -557,6 +608,7 @@ function newGame() {
   gameEnded = false;
   animating = false;
   drag = null;
+  activeHint = null;
 
   winScreen.classList.remove('show');
   confirmOverlay.classList.remove('show');
@@ -577,7 +629,7 @@ function newGame() {
   autoCompletePrompted = false;
   dialogOverlay.classList.remove('show');
 
-  updateUndoButton();
+  updateActionButtons();
   render();
 }
 
@@ -658,6 +710,162 @@ function findBestTableauCol(cards, excludeCol = -1) {
   return -1;
 }
 
+function describeCards(cards) {
+  if (cards.length === 1) {
+    return `${cards[0].rank}${cards[0].suit}`;
+  }
+  return `${cards[0].rank}${cards[0].suit}–${cards[cards.length - 1].rank}${cards[cards.length - 1].suit}`;
+}
+
+function getTopRankedHint() {
+  const candidates = [];
+
+  // 1. Free cells -> Foundation or Tableau
+  for (let i = 0; i < 4; i++) {
+    const card = freeCells[i];
+    if (!card) continue;
+
+    const fi = findFoundationForCard(card);
+    if (fi >= 0) {
+      candidates.push({
+        score: 100,
+        text: `Hint: Move ${card.rank}${card.suit} to foundation`,
+        src: { location: 'freecell', idx: i, row: null },
+        dest: { location: 'foundation', idx: fi }
+      });
+    }
+
+    const ti = findBestTableauCol([card]);
+    if (ti >= 0) {
+      const destEmpty = tableau[ti].length === 0;
+      candidates.push({
+        score: destEmpty ? 55 : 75,
+        text: destEmpty
+          ? `Hint: Move ${card.rank}${card.suit} to column ${ti + 1}`
+          : `Hint: Move ${card.rank}${card.suit} onto ${tableau[ti][tableau[ti].length - 1].rank}${tableau[ti][tableau[ti].length - 1].suit}`,
+        src: { location: 'freecell', idx: i, row: null },
+        dest: { location: 'tableau', idx: ti }
+      });
+    }
+  }
+
+  // 2. Tableau columns -> Foundation, other Tableau columns, or Free Cell
+  for (let col = 0; col < 8; col++) {
+    const colArr = tableau[col];
+    if (colArr.length === 0) continue;
+
+    // Top card -> Foundation
+    const bottomCard = colArr[colArr.length - 1];
+    const fi = findFoundationForCard(bottomCard);
+    if (fi >= 0) {
+      candidates.push({
+        score: 95,
+        text: `Hint: Move ${bottomCard.rank}${bottomCard.suit} to foundation`,
+        src: { location: 'tableau', idx: col, row: colArr.length - 1 },
+        dest: { location: 'foundation', idx: fi }
+      });
+    }
+
+    // Valid sub-stacks starting at row r -> another Tableau column
+    for (let r = 0; r < colArr.length; r++) {
+      const stack = colArr.slice(r);
+      if (!isValidTableauStack(stack)) continue;
+
+      const ti = findBestTableauCol(stack, col);
+      if (ti >= 0) {
+        const destEmpty = tableau[ti].length === 0;
+        // Avoid pointless King shuffle from row 0 into an empty column
+        if (r === 0 && destEmpty && stack[0].rank === 'K') continue;
+
+        const uncoversCards = r > 0;
+        const emptiesCol = r === 0 && !destEmpty;
+        let score = 60;
+        if (uncoversCards) score += 20;
+        if (emptiesCol) score += 10;
+        if (destEmpty) score -= 10;
+
+        candidates.push({
+          score,
+          text: destEmpty
+            ? `Hint: Move ${describeCards(stack)} to column ${ti + 1}`
+            : `Hint: Move ${describeCards(stack)} onto ${tableau[ti][tableau[ti].length - 1].rank}${tableau[ti][tableau[ti].length - 1].suit}`,
+          src: { location: 'tableau', idx: col, row: r },
+          dest: { location: 'tableau', idx: ti }
+        });
+      }
+    }
+
+    // Top card -> Empty Free Cell (only if it uncovers a card or has no higher move)
+    const fci = findEmptyFreeCell();
+    if (fci >= 0 && colArr.length > 1) {
+      candidates.push({
+        score: 25,
+        text: `Hint: Move ${bottomCard.rank}${bottomCard.suit} to a free cell`,
+        src: { location: 'tableau', idx: col, row: colArr.length - 1 },
+        dest: { location: 'freecell', idx: fci }
+      });
+    }
+  }
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0];
+}
+
+function applyHintHighlight() {
+  canvas.querySelectorAll('.hint-source, .hint-target').forEach(el => {
+    el.classList.remove('hint-source', 'hint-target');
+  });
+  if (!activeHint) return;
+
+  const { src, dest } = activeHint;
+  if (src.location === 'freecell') {
+    const el = canvas.querySelector(`.card[data-location="freecell"][data-fc-idx="${src.idx}"]`);
+    if (el) el.classList.add('hint-source');
+  } else if (src.location === 'tableau') {
+    canvas.querySelectorAll(`.card[data-location="tableau"][data-col="${src.idx}"]`).forEach(el => {
+      if (parseInt(el.dataset.row, 10) >= src.row) {
+        el.classList.add('hint-source');
+      }
+    });
+  }
+
+  if (dest.location === 'freecell') {
+    const targetPh = canvas.querySelector(`.placeholder[data-fc-slot="${dest.idx}"]`);
+    if (targetPh) targetPh.classList.add('hint-target');
+  } else if (dest.location === 'foundation') {
+    const topCard = canvas.querySelector(`.card[data-location="foundation"][data-f-idx="${dest.idx}"]`);
+    if (topCard) {
+      topCard.classList.add('hint-target');
+    } else {
+      const targetPh = canvas.querySelector(`.placeholder[data-found-slot="${dest.idx}"]`);
+      if (targetPh) targetPh.classList.add('hint-target');
+    }
+  } else if (dest.location === 'tableau') {
+    const colCards = canvas.querySelectorAll(`.card[data-location="tableau"][data-col="${dest.idx}"]`);
+    if (colCards.length > 0) {
+      colCards[colCards.length - 1].classList.add('hint-target');
+    } else {
+      const targetPh = canvas.querySelector(`.placeholder[data-col-slot="${dest.idx}"]`);
+      if (targetPh) targetPh.classList.add('hint-target');
+    }
+  }
+}
+
+function showHint() {
+  if (gameEnded || animating || drag) return;
+  const topHint = getTopRankedHint();
+  if (!topHint) {
+    activeHint = null;
+    applyHintHighlight();
+    showBottomMessage("No legal moves available.", 3000);
+    return;
+  }
+  activeHint = topHint;
+  applyHintHighlight();
+  showBottomMessage(activeHint.text, 3000);
+}
+
 function allTableausOrderedOrEmpty() {
   const hasRemaining =
     freeCells.some(c => c !== null) ||
@@ -671,6 +879,8 @@ function checkAutoComplete() {
   if (autoCompletePrompted || gameEnded || autoCompleting) return;
   if (allTableausOrderedOrEmpty()) {
     autoCompletePrompted = true;
+    activeHint = null;
+    applyHintHighlight();
     dialogOverlay.classList.add('show');
   }
 }
@@ -735,7 +945,7 @@ function animateCardMove(cards, start, destLocation, destIdx, onComplete) {
   const startTime = performance.now();
 
   animating = true;
-  updateUndoButton();
+  updateActionButtons();
 
   function step(now) {
     const t = Math.min((now - startTime) / duration, 1);
@@ -757,7 +967,7 @@ function animateCardMove(cards, start, destLocation, destIdx, onComplete) {
 }
 
 function handleSingleClick(card, location, idx, row) {
-  if (animating || drag || gameEnded) return;
+  if (animating || drag || gameEnded || autoCompleting) return;
 
   if (location === 'foundation') {
     return;
@@ -817,6 +1027,7 @@ function handleSingleClick(card, location, idx, row) {
     return;
   }
 
+  activeHint = null;
   clearBottomMessage();
   const start = getSourcePosition(location, idx, row);
   saveState();
@@ -863,7 +1074,7 @@ function getCanvasRect() {
 
 function startDrag(e, card, location, idx, row, el) {
   e.preventDefault();
-  if (drag || animating || gameEnded) return;
+  if (drag || animating || gameEnded || autoCompleting) return;
   if (location === 'foundation') return;
 
   let cards = [];
@@ -917,6 +1128,7 @@ function startDrag(e, card, location, idx, row, el) {
     isTouch: e.type === 'touchstart',
     originCard: card
   };
+  updateActionButtons();
 
   moveDragEls(x, y, rect);
 
@@ -974,10 +1186,14 @@ function endDrag(e) {
 
   restoreVisibility();
   drag = null;
+  if (dropped) {
+    activeHint = null;
+    clearBottomMessage();
+  }
+  updateActionButtons();
   render();
   if (dropped) {
-    clearBottomMessage();
-    if (!checkWin()) checkAutoComplete();
+    checkWin();
   }
 }
 
@@ -1129,7 +1345,8 @@ function runAutoCompleteStep() {
 function checkWin() {
   if (foundations.every(f => f.length === 13)) {
     gameEnded = true;
-    updateUndoButton();
+    activeHint = null;
+    updateActionButtons();
     setTimeout(() => {
       winScreen.classList.add('show');
       startBounce();
@@ -1188,6 +1405,7 @@ function render() {
   for (let i = 0; i < 4; i++) {
     const ph = document.createElement('div');
     ph.className = 'placeholder';
+    ph.dataset.fcSlot = i;
     ph.style.left = freeCellX(i) + 'px';
     ph.style.top = TOP_Y + 'px';
     canvas.appendChild(ph);
@@ -1208,6 +1426,7 @@ function render() {
   for (let i = 0; i < 4; i++) {
     const ph = document.createElement('div');
     ph.className = 'placeholder';
+    ph.dataset.foundSlot = i;
     ph.style.left = foundX(i) + 'px';
     ph.style.top = TOP_Y + 'px';
     ph.innerHTML = `<span class="placeholder-label">A</span>`;
@@ -1230,6 +1449,7 @@ function render() {
   for (let col = 0; col < 8; col++) {
     const ph = document.createElement('div');
     ph.className = 'placeholder';
+    ph.dataset.colSlot = col;
     ph.style.left = colX(col) + 'px';
     ph.style.top = TABLEAU_Y + 'px';
     canvas.appendChild(ph);
@@ -1251,6 +1471,7 @@ function render() {
   }
 
   attachEvents();
+  applyHintHighlight();
 }
 
 function attachEvents() {
@@ -1303,8 +1524,10 @@ document.addEventListener('touchend', e => {
 document.getElementById('btn-yes').addEventListener('click', doAutoComplete);
 document.getElementById('btn-no').addEventListener('click', () => {
   dialogOverlay.classList.remove('show');
+  updateActionButtons();
 });
 document.getElementById('btn-undo').addEventListener('click', undo);
+document.getElementById('btn-hint').addEventListener('click', showHint);
 document.getElementById('btn-win-new').addEventListener('click', newGame);
 
 document.getElementById('btn-new').addEventListener('click', () => {

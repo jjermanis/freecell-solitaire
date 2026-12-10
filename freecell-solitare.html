@@ -1193,7 +1193,7 @@ function endDrag(e) {
   updateActionButtons();
   render();
   if (dropped) {
-    checkWin();
+    if (!checkWin()) checkAutoComplete();
   }
 }
 

@@ -45,8 +45,19 @@ Functional... but the hints really aren't great. Not good, but maybe
 fine for an initial player for an initial version.
 
 
+Version 01.04	5 minutes dev	0 minutes CPU	0 minutes test		2 hours 20
 
+Playing a game, I saw the Auto Complete recognition was very late. It
+was clearly in the winning state, but I did not get the Auto Complete
+prompt until several moves after. I asked Gemini to investigate. In this
+case, it was the one-line change. Previously, to would only check for
+the winning position when the latest move was to the foundation. To 
+fix, it will also check with a move is made on the tableau.
+
+
+
+TODO: write README
 TODO: test on deployed test screen
 TODO: test on iPad
-TODO: look for better Hints. Some don't see good, some just see sending 
+TODO: look for better Hints. Some don't seem good, some just see sending 
 	pieces back and forth.

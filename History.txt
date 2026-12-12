@@ -55,6 +55,24 @@ the winning position when the latest move was to the foundation. To
 fix, it will also check with a move is made on the tableau.
 
 
+Version 01.05	16 minutes dev	2 minutes CPU	2 minutes test		2 hours 40
+
+When originally coming up with requirements for the game, Gemini asked if
+I wanted to support allowing cards played on the foundation to be played
+back on the tableau. I said no. It seemed unnatural, you don't see it in
+Klondike. Turns out in FreeCell that kind of move is common and is 
+useful. Here, I asked Gemini to allow that move. I asked for the changes
+to make.
+It provided changes. As part of a recurring theme, reading and understanding
+the changes was non-intuitive and difficult. Hard to explain. Normally,
+code changes are used to make it more clear. This was a weird blend of code
+with descriptions, with vagueness, with inconsistency. I did not like this
+at all. I asked Gemini to regenerate the code - I told it I would code 
+review to confirm there were no unexpected change.
+This was non-trivial, but it worked, and I was able to review and test to
+confirm.
+
+
 
 TODO: write README
 TODO: test on deployed test screen

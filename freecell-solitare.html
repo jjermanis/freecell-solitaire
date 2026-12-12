@@ -78,10 +78,6 @@
     box-shadow: 1px 1px 3px rgba(0,0,0,0.4);
   }
 
-  .card.foundation-locked {
-    cursor: default;
-  }
-
   .card.dragging {
     box-shadow: 4px 8px 20px rgba(0,0,0,0.7);
     z-index: 1000;
@@ -720,6 +716,25 @@ function describeCards(cards) {
 function getTopRankedHint() {
   const candidates = [];
 
+  // 0. Foundation top cards -> Tableau (lower priority than tableau/freecell moves)
+  for (let fIdx = 0; fIdx < 4; fIdx++) {
+    const f = foundations[fIdx];
+    if (f.length === 0) continue;
+    const topCard = f[f.length - 1];
+    const ti = findBestTableauCol([topCard]);
+    if (ti >= 0) {
+      const destEmpty = tableau[ti].length === 0;
+      candidates.push({
+        score: destEmpty ? 10 : 20,
+        text: destEmpty
+          ? `Hint: Move ${topCard.rank}${topCard.suit} from foundation to column ${ti + 1}`
+          : `Hint: Move ${topCard.rank}${topCard.suit} from foundation onto ${tableau[ti][tableau[ti].length - 1].rank}${tableau[ti][tableau[ti].length - 1].suit}`,
+        src: { location: 'foundation', idx: fIdx, row: null },
+        dest: { location: 'tableau', idx: ti }
+      });
+    }
+  }
+
   // 1. Free cells -> Foundation or Tableau
   for (let i = 0; i < 4; i++) {
     const card = freeCells[i];
@@ -822,6 +837,9 @@ function applyHintHighlight() {
   if (src.location === 'freecell') {
     const el = canvas.querySelector(`.card[data-location="freecell"][data-fc-idx="${src.idx}"]`);
     if (el) el.classList.add('hint-source');
+  } else if (src.location === 'foundation') {
+    const el = canvas.querySelector(`.card[data-location="foundation"][data-f-idx="${src.idx}"]`);
+    if (el) el.classList.add('hint-source');
   } else if (src.location === 'tableau') {
     canvas.querySelectorAll(`.card[data-location="tableau"][data-col="${src.idx}"]`).forEach(el => {
       if (parseInt(el.dataset.row, 10) >= src.row) {
@@ -900,6 +918,9 @@ function getSourcePosition(location, idx, row) {
   if (location === 'freecell') {
     return { x: freeCellX(idx), y: TOP_Y, stepY: BASE_COL_Y_OFFSET };
   }
+  if (location === 'foundation') {
+    return { x: foundX(idx), y: TOP_Y, stepY: BASE_COL_Y_OFFSET };
+  }
   const stepY = getColStepY(tableau[idx].length);
   return { x: colX(idx), y: TABLEAU_Y + row * stepY, stepY };
 }
@@ -969,13 +990,13 @@ function animateCardMove(cards, start, destLocation, destIdx, onComplete) {
 function handleSingleClick(card, location, idx, row) {
   if (animating || drag || gameEnded || autoCompleting) return;
 
-  if (location === 'foundation') {
-    return;
-  }
-
   let cards = [];
   if (location === 'freecell') {
     if (!freeCells[idx] || freeCells[idx].id !== card.id) return;
+    cards = [card];
+  } else if (location === 'foundation') {
+    const f = foundations[idx];
+    if (!f || f.length === 0 || f[f.length - 1].id !== card.id) return;
     cards = [card];
   } else if (location === 'tableau') {
     cards = tableau[idx].slice(row);
@@ -990,8 +1011,8 @@ function handleSingleClick(card, location, idx, row) {
   let destLocation = null;
   let destIdx = -1;
 
-  // Priority 1: Foundation (single card only)
-  if (cards.length === 1) {
+  // Priority 1: Foundation (single card from freecell or tableau only)
+  if (cards.length === 1 && location !== 'foundation') {
     const fi = findFoundationForCard(cards[0]);
     if (fi >= 0) {
       destLocation = 'foundation';
@@ -1036,6 +1057,8 @@ function handleSingleClick(card, location, idx, row) {
     // Remove from source
     if (location === 'freecell') {
       freeCells[idx] = null;
+    } else if (location === 'foundation') {
+      foundations[idx].pop();
     } else if (location === 'tableau') {
       tableau[idx].splice(row);
     }
@@ -1075,13 +1098,16 @@ function getCanvasRect() {
 function startDrag(e, card, location, idx, row, el) {
   e.preventDefault();
   if (drag || animating || gameEnded || autoCompleting) return;
-  if (location === 'foundation') return;
 
   let cards = [];
   let stepY = BASE_COL_Y_OFFSET;
 
   if (location === 'freecell') {
     cards = [freeCells[idx]];
+  } else if (location === 'foundation') {
+    const f = foundations[idx];
+    if (!f || f.length === 0) return;
+    cards = [f[f.length - 1]];
   } else if (location === 'tableau') {
     cards = tableau[idx].slice(row);
     if (!isValidTableauStack(cards)) {
@@ -1139,6 +1165,10 @@ function startDrag(e, card, location, idx, row, el) {
     });
   } else if (location === 'freecell') {
     canvas.querySelectorAll(`.card[data-location="freecell"][data-fc-idx="${idx}"]`).forEach(cardEl => {
+      cardEl.style.visibility = 'hidden';
+    });
+  } else if (location === 'foundation') {
+    canvas.querySelectorAll(`.card[data-location="foundation"][data-f-idx="${idx}"]`).forEach(cardEl => {
       cardEl.style.visibility = 'hidden';
     });
   }
@@ -1255,6 +1285,8 @@ function executeMove(cards, srcLocation, srcIdx, srcRow, destLocation, destIdx) 
 
   if (srcLocation === 'freecell') {
     freeCells[srcIdx] = null;
+  } else if (srcLocation === 'foundation') {
+    foundations[srcIdx].pop();
   } else if (srcLocation === 'tableau') {
     tableau[srcIdx].splice(srcRow);
   }
@@ -1435,7 +1467,6 @@ function render() {
     if (foundations[i].length > 0) {
       const card = foundations[i][foundations[i].length - 1];
       const el = makeCardEl(card);
-      el.classList.add('foundation-locked');
       el.style.left = foundX(i) + 'px';
       el.style.top = TOP_Y + 'px';
       el.style.zIndex = 10;
@@ -1482,6 +1513,16 @@ function attachEvents() {
     if (!card) return;
     el.addEventListener('mousedown', e => startDrag(e, card, 'freecell', fcIdx, null, el));
     el.addEventListener('touchstart', e => startDrag(e, card, 'freecell', fcIdx, null, el));
+  });
+
+  // Foundation top cards
+  canvas.querySelectorAll('.card[data-location="foundation"]').forEach(el => {
+    const fIdx = parseInt(el.dataset.fIdx, 10);
+    const f = foundations[fIdx];
+    if (!f || f.length === 0) return;
+    const card = f[f.length - 1];
+    el.addEventListener('mousedown', e => startDrag(e, card, 'foundation', fIdx, null, el));
+    el.addEventListener('touchstart', e => startDrag(e, card, 'foundation', fIdx, null, el));
   });
 
   // Tableau cards
